@@ -1,0 +1,9 @@
+desktop.ini
+.DS_Store
+Thumbs.db
+node_modules/
+*.log
+*.xlsx
+.superpowers/
+processing memory/
+serial_monitor_20260603_164553.txt

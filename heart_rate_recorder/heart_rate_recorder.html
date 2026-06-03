@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Heart Rate Serial Recorder</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #f5f7f7;
+      color: #25313b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #f5f7f7;
+    }
+
+    main {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 12px;
+      padding: 12px;
+    }
+
+    header,
+    .toolbar,
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    header {
+      justify-content: space-between;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: 0;
+    }
+
+    .status {
+      color: #697780;
+      font-size: 14px;
+      text-align: right;
+    }
+
+    .toolbar {
+      flex-wrap: wrap;
+      padding: 10px;
+      background: #edf3f3;
+      border: 1px solid #d8e0e0;
+      border-radius: 4px;
+    }
+
+    button {
+      border: 1px solid #c6d0d0;
+      border-radius: 4px;
+      background: #ffffff;
+      color: #24313a;
+      font: inherit;
+      font-size: 14px;
+      padding: 9px 13px;
+      cursor: pointer;
+    }
+
+    button.primary {
+      border-color: #2bb676;
+      background: #78c4c8;
+      color: #ffffff;
+    }
+
+    button.danger {
+      border-color: #d35c5c;
+      background: #df5b4f;
+      color: #ffffff;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .metric {
+      margin-left: auto;
+      min-width: 110px;
+      text-align: right;
+    }
+
+    .metric strong {
+      display: block;
+      font-size: 22px;
+      color: #0076bd;
+    }
+
+    .metric span {
+      display: block;
+      color: #78868e;
+      font-size: 12px;
+    }
+
+    .workspace {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    section {
+      min-height: 0;
+      background: #ffffff;
+      border: 1px solid #d8e0e0;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .panel-title {
+      height: 40px;
+      justify-content: space-between;
+      padding: 0 12px;
+      border-bottom: 1px solid #e3e9e9;
+      color: #25313b;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: calc(100% - 40px);
+      min-height: 470px;
+      background: #ffffff;
+    }
+
+    pre {
+      height: calc(100% - 40px);
+      min-height: 170px;
+      margin: 0;
+      padding: 12px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font: 13px/1.45 Consolas, "Courier New", monospace;
+      color: #25313b;
+      background: #ffffff;
+    }
+
+    @media (max-width: 840px) {
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .status,
+      .metric {
+        margin-left: 0;
+        text-align: left;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Heart Rate Serial Recorder</h1>
+      <div id="status" class="status">Chrome 또는 Edge에서 실행하세요. Arduino Serial Monitor는 닫아야 합니다.</div>
+    </header>
+
+    <div class="toolbar">
+      <button id="connectButton">시리얼 연결</button>
+      <button id="folderButton">저장 폴더 선택</button>
+      <button id="startButton" class="primary" disabled>녹화 시작</button>
+      <button id="stopButton" class="danger" disabled>녹화 종료 및 저장</button>
+      <button id="loadButton">기록 불러오기</button>
+      <button id="stopReplayButton" disabled>재생 정지</button>
+      <input id="loadFileInput" type="file" accept=".txt,text/plain">
+      <div class="metric">
+        <strong id="bpmValue">--</strong>
+        <span>BPM</span>
+      </div>
+      <div class="metric">
+        <strong id="sampleCount">0</strong>
+        <span>Serial lines</span>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <section>
+        <div class="panel-title">
+          <span>value1_value2</span>
+          <span id="scaleLabel">scale --</span>
+        </div>
+        <canvas id="chart" width="900" height="420"></canvas>
+      </section>
+
+      <section>
+        <div class="panel-title">
+          <span>시리얼 모니터</span>
+          <span id="recordingLabel">대기 중</span>
+        </div>
+        <pre id="serialMonitor"></pre>
+      </section>
+    </div>
+  </main>
+
+  <script src="recorder_core.js"></script>
+  <script>
+    const BAUD_RATE = 9600;
+    const VISIBLE_SAMPLE_LIMIT = 50;
+    const MAX_MONITOR_LINES = 350;
+    const REPLAY_INTERVAL_MS = 20;
+
+    const connectButton = document.getElementById("connectButton");
+    const folderButton = document.getElementById("folderButton");
+    const startButton = document.getElementById("startButton");
+    const stopButton = document.getElementById("stopButton");
+    const loadButton = document.getElementById("loadButton");
+    const stopReplayButton = document.getElementById("stopReplayButton");
+    const loadFileInput = document.getElementById("loadFileInput");
+    const statusEl = document.getElementById("status");
+    const bpmValueEl = document.getElementById("bpmValue");
+    const sampleCountEl = document.getElementById("sampleCount");
+    const serialMonitor = document.getElementById("serialMonitor");
+    const recordingLabel = document.getElementById("recordingLabel");
+    const scaleLabel = document.getElementById("scaleLabel");
+    const canvas = document.getElementById("chart");
+    const ctx = canvas.getContext("2d");
+
+    let detector = new RecorderCore.HeartRateDetector();
+    const visibleSamples = [];
+    const monitorLines = [];
+    const heartRateRows = [];
+
+    let port = null;
+    let reader = null;
+    let keepReading = false;
+    let recording = false;
+    let recordStartDate = null;
+    let recordStartMs = 0;
+    let totalLines = 0;
+    let inputBuffer = "";
+    let saveDirectoryHandle = null;
+    let serialLogWriter = null;
+    let serialLogBuffer = "";
+    let serialLogFlushTimer = null;
+    let serialLogFlushPromise = Promise.resolve();
+    let renderPending = false;
+    let replayTimer = null;
+    let replayValues = [];
+    let replayIndex = 0;
+
+    connectButton.addEventListener("click", connectSerial);
+    folderButton.addEventListener("click", chooseSaveFolder);
+    startButton.addEventListener("click", startRecording);
+    stopButton.addEventListener("click", stopRecording);
+    loadButton.addEventListener("click", () => loadFileInput.click());
+    stopReplayButton.addEventListener("click", stopReplay);
+    loadFileInput.addEventListener("change", loadRecordingFile);
+
+    drawChart();
+    loadReplayFromUrlParameter();
+
+    async function connectSerial() {
+      if (!("serial" in navigator)) {
+        statusEl.textContent = "이 브라우저는 Web Serial을 지원하지 않습니다. Chrome 또는 Edge를 사용하세요.";
+        return;
+      }
+
+      try {
+        const grantedPorts = await navigator.serial.getPorts();
+        port = grantedPorts[0] || await navigator.serial.requestPort();
+        await port.open({ baudRate: BAUD_RATE });
+        statusEl.textContent = "시리얼 연결됨. 녹화를 시작할 수 있습니다.";
+        connectButton.disabled = true;
+        startButton.disabled = false;
+        keepReading = true;
+        readSerialLoop();
+      } catch (error) {
+        statusEl.textContent = "시리얼 연결 실패: " + error.message;
+      }
+    }
+
+    async function chooseSaveFolder() {
+      if (!("showDirectoryPicker" in window)) {
+        statusEl.textContent = "이 브라우저는 폴더 직접 저장을 지원하지 않습니다. Chrome 또는 Edge를 사용하세요.";
+        return;
+      }
+
+      try {
+        saveDirectoryHandle = await window.showDirectoryPicker();
+        statusEl.textContent = "저장 폴더 선택됨: " + saveDirectoryHandle.name;
+      } catch (error) {
+        statusEl.textContent = "저장 폴더 선택 취소됨.";
+      }
+    }
+
+    async function readSerialLoop() {
+      const decoder = new TextDecoder();
+
+      while (port && keepReading) {
+        try {
+          reader = port.readable.getReader();
+
+          while (keepReading) {
+            const { value, done } = await reader.read();
+            if (done) {
+              break;
+            }
+
+            inputBuffer += decoder.decode(value, { stream: true });
+            consumeInputBuffer();
+          }
+        } catch (error) {
+          statusEl.textContent = "시리얼 읽기 오류: " + error.message;
+        } finally {
+          if (reader) {
+            reader.releaseLock();
+            reader = null;
+          }
+        }
+      }
+    }
+
+    function consumeInputBuffer() {
+      const lines = inputBuffer.split(/\r?\n/);
+      inputBuffer = lines.pop() || "";
+
+      for (const line of lines) {
+        handleSerialLine(line.trim());
+      }
+    }
+
+    function handleSerialLine(line) {
+      if (!line) {
+        return;
+      }
+
+      totalLines += 1;
+      sampleCountEl.textContent = String(totalLines);
+
+      const value = RecorderCore.parseSerialValue(line);
+      const now = new Date();
+      const elapsedMs = recording ? performance.now() - recordStartMs : 0;
+      const detectorResult = Number.isNaN(value) ? null : detector.update(value, performance.now());
+
+      appendMonitorLine(line);
+
+      if (!Number.isNaN(value)) {
+        pushVisibleSample(value);
+      }
+
+      if (detectorResult && detectorResult.bpm > 0) {
+        bpmValueEl.textContent = String(detectorResult.bpm);
+
+        if (recording) {
+          heartRateRows.push({
+            timestamp: RecorderCore.formatLocalTimestamp(now),
+            elapsedMs: Math.round(elapsedMs),
+            bpm: detectorResult.bpm,
+          });
+        }
+      }
+
+      if (recording) {
+        appendSerialLogLine(RecorderCore.formatLocalTimestamp(now) + " " + line);
+      }
+
+      scheduleRender();
+    }
+
+    function pushVisibleSample(value) {
+      visibleSamples.push(value);
+      while (visibleSamples.length > VISIBLE_SAMPLE_LIMIT) {
+        visibleSamples.shift();
+      }
+    }
+
+    function appendMonitorLine(line) {
+      monitorLines.push(line);
+      while (monitorLines.length > MAX_MONITOR_LINES) {
+        monitorLines.shift();
+      }
+
+      serialMonitor.textContent = monitorLines.join("\n");
+      serialMonitor.scrollTop = serialMonitor.scrollHeight;
+    }
+
+    async function startRecording() {
+      if (!saveDirectoryHandle && "showDirectoryPicker" in window) {
+        try {
+          saveDirectoryHandle = await window.showDirectoryPicker();
+        } catch (error) {
+          statusEl.textContent = "장시간 녹화를 위해 저장 폴더를 먼저 선택해야 합니다.";
+          return;
+        }
+      }
+
+      if (!saveDirectoryHandle) {
+        statusEl.textContent = "이 브라우저에서는 장시간 파일 스트리밍 저장을 할 수 없습니다. Chrome 또는 Edge를 사용하세요.";
+        return;
+      }
+
+      recording = true;
+      recordStartDate = new Date();
+      recordStartMs = performance.now();
+      heartRateRows.length = 0;
+      await openSerialLogWriter(RecorderCore.formatFileTimestamp(recordStartDate));
+      serialLogFlushTimer = setInterval(flushSerialLog, 1000);
+      recordingLabel.textContent = "녹화 중";
+      statusEl.textContent = "녹화 중입니다. 종료하면 시리얼 로그와 heart_rate 엑셀 파일이 저장됩니다.";
+      startButton.disabled = true;
+      stopButton.disabled = false;
+    }
+
+    async function stopRecording() {
+      recording = false;
+      recordingLabel.textContent = "저장 완료";
+      startButton.disabled = false;
+      stopButton.disabled = true;
+
+      const fileStamp = RecorderCore.formatFileTimestamp(recordStartDate || new Date());
+      const xlsxFileName = "heart_rate_" + fileStamp + ".xlsx";
+      const xlsxBytes = RecorderCore.createXlsxBytes(heartRateRows);
+
+      await closeSerialLogWriter();
+      await saveBinaryFile(xlsxFileName, xlsxBytes);
+
+      statusEl.textContent =
+        "저장 완료: serial_monitor_" +
+        fileStamp +
+        ".txt / heart_rate_" +
+        fileStamp +
+        ".xlsx (" +
+        heartRateRows.length +
+        " BPM rows)";
+    }
+
+    async function openSerialLogWriter(fileStamp) {
+      const fileHandle = await saveDirectoryHandle.getFileHandle("serial_monitor_" + fileStamp + ".txt", { create: true });
+      serialLogWriter = await fileHandle.createWritable();
+      serialLogBuffer = "";
+      serialLogFlushPromise = Promise.resolve();
+    }
+
+    function appendSerialLogLine(line) {
+      serialLogBuffer += line + "\n";
+
+      if (serialLogBuffer.length > 8192) {
+        flushSerialLog();
+      }
+    }
+
+    function flushSerialLog() {
+      if (!serialLogWriter || serialLogBuffer.length === 0) {
+        return serialLogFlushPromise;
+      }
+
+      const pending = serialLogBuffer;
+      serialLogBuffer = "";
+      serialLogFlushPromise = serialLogFlushPromise.then(() => serialLogWriter.write(pending));
+      return serialLogFlushPromise;
+    }
+
+    async function closeSerialLogWriter() {
+      if (serialLogFlushTimer) {
+        clearInterval(serialLogFlushTimer);
+        serialLogFlushTimer = null;
+      }
+
+      if (!serialLogWriter) {
+        return;
+      }
+
+      await flushSerialLog();
+      await serialLogWriter.close();
+      serialLogWriter = null;
+    }
+
+    async function saveBinaryFile(filename, bytes) {
+      if (!saveDirectoryHandle) {
+        return;
+      }
+
+      const fileHandle = await saveDirectoryHandle.getFileHandle(filename, { create: true });
+      const writable = await fileHandle.createWritable();
+      await writable.write(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      await writable.close();
+    }
+
+    async function loadRecordingFile(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+
+      if (!file) {
+        return;
+      }
+
+      const text = await file.text();
+      startReplayFromText(text, file.name);
+    }
+
+    async function loadReplayFromUrlParameter() {
+      const dataPath = new URLSearchParams(window.location.search).get("data");
+
+      if (!dataPath) {
+        return;
+      }
+
+      try {
+        statusEl.textContent = "Loading data: " + dataPath;
+        const response = await fetch(dataPath);
+
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+
+        const text = await response.text();
+        startReplayFromText(text, dataPath);
+      } catch (error) {
+        statusEl.textContent = "Could not load data file: " + error.message;
+      }
+    }
+
+    function startReplayFromText(text, label) {
+      stopReplay();
+      replayValues = RecorderCore.parseSerialLogText(text);
+
+      if (replayValues.length === 0) {
+        statusEl.textContent = "No value1_value2 data found in: " + label;
+        return;
+      }
+
+      resetReplayView();
+      replayIndex = 0;
+      recordingLabel.textContent = "Replay";
+      statusEl.textContent = label + " replaying: " + replayValues.length + " samples";
+      stopReplayButton.disabled = false;
+      replayTimer = setInterval(playNextReplaySample, REPLAY_INTERVAL_MS);
+    }
+
+    function resetReplayView() {
+      detector = new RecorderCore.HeartRateDetector();
+      visibleSamples.length = 0;
+      monitorLines.length = 0;
+      totalLines = 0;
+      sampleCountEl.textContent = "0";
+      bpmValueEl.textContent = "--";
+      serialMonitor.textContent = "";
+      drawChart();
+    }
+
+    function playNextReplaySample() {
+      if (replayIndex >= replayValues.length) {
+        stopReplay();
+        recordingLabel.textContent = "Replay complete";
+        statusEl.textContent = "Replay complete: " + replayValues.length + " samples";
+        return;
+      }
+
+      const value = replayValues[replayIndex];
+      const line = "value1_value2:" + value;
+      totalLines += 1;
+      sampleCountEl.textContent = String(totalLines);
+      appendMonitorLine(line);
+      pushVisibleSample(value);
+
+      const result = detector.update(value, replayIndex * REPLAY_INTERVAL_MS);
+      if (result.bpm > 0) {
+        bpmValueEl.textContent = String(result.bpm);
+      }
+
+      replayIndex += 1;
+      scheduleRender();
+    }
+
+    function stopReplay() {
+      if (replayTimer) {
+        clearInterval(replayTimer);
+        replayTimer = null;
+      }
+
+      stopReplayButton.disabled = true;
+    }
+
+    function drawChart() {
+      resizeCanvasToDisplaySize();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const pixelRatio = devicePixelRatio || 1;
+      const plot = {
+        left: 56 * pixelRatio,
+        top: 24 * pixelRatio,
+        right: canvas.width - 20 * pixelRatio,
+        bottom: canvas.height - 34 * pixelRatio,
+      };
+      const scale = nicePlotScale(visibleSamples);
+      drawGrid(plot, scale);
+
+      if (visibleSamples.length < 2) {
+        scaleLabel.textContent = "scale --";
+        return;
+      }
+
+      scaleLabel.textContent = scale.min + " to " + scale.max;
+      ctx.strokeStyle = "#0076bd";
+      ctx.lineWidth = 1.5 * pixelRatio;
+      ctx.beginPath();
+
+      visibleSamples.forEach((value, index) => {
+        const x = mapValue(index, 0, visibleSamples.length - 1, plot.left, plot.right);
+        const y = mapValue(value, scale.min, scale.max, plot.bottom, plot.top);
+
+        if (index === 0) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+
+      ctx.stroke();
+    }
+
+    function scheduleRender() {
+      if (renderPending) {
+        return;
+      }
+
+      renderPending = true;
+      requestAnimationFrame(() => {
+        renderPending = false;
+        drawChart();
+      });
+    }
+
+    function nicePlotScale(samples) {
+      if (samples.length === 0) {
+        return { min: -30, max: 30, step: 10 };
+      }
+
+      let minValue = Math.min(0, ...samples);
+      let maxValue = Math.max(0, ...samples);
+      const minimumSpan = 60;
+
+      if (maxValue - minValue < minimumSpan) {
+        const center = (minValue + maxValue) / 2;
+        minValue = center - minimumSpan / 2;
+        maxValue = center + minimumSpan / 2;
+      }
+
+      const step = 10;
+      return {
+        min: Math.floor(minValue / step) * step,
+        max: Math.ceil(maxValue / step) * step,
+        step,
+      };
+    }
+
+    function drawGrid(plot, scale) {
+      const pixelRatio = devicePixelRatio || 1;
+      ctx.strokeStyle = "#e3e9e9";
+      ctx.lineWidth = 1 * pixelRatio;
+      ctx.font = `${12 * pixelRatio}px Segoe UI, Arial, sans-serif`;
+      ctx.fillStyle = "#25313b";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      for (let value = scale.min; value <= scale.max; value += scale.step) {
+        const y = mapValue(value, scale.min, scale.max, plot.bottom, plot.top);
+        ctx.beginPath();
+        ctx.moveTo(plot.left, y);
+        ctx.lineTo(plot.right, y);
+        ctx.stroke();
+        ctx.fillText(String(value), plot.left - 12 * pixelRatio, y);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const startIndex = Math.max(0, totalLines - visibleSamples.length + 1);
+      for (let i = 0; i <= 4; i += 1) {
+        const x = mapValue(i, 0, 4, plot.left, plot.right);
+        const label = Math.round(mapValue(i, 0, 4, startIndex, totalLines));
+        ctx.beginPath();
+        ctx.moveTo(x, plot.top);
+        ctx.lineTo(x, plot.bottom);
+        ctx.stroke();
+        ctx.fillText(String(label), x, plot.bottom + 8 * pixelRatio);
+      }
+    }
+
+    function resizeCanvasToDisplaySize() {
+      const rect = canvas.getBoundingClientRect();
+      const pixelRatio = devicePixelRatio || 1;
+      const width = Math.max(1, Math.floor(rect.width * pixelRatio));
+      const height = Math.max(1, Math.floor(rect.height * pixelRatio));
+
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    }
+
+    function mapValue(value, sourceMin, sourceMax, targetMin, targetMax) {
+      return targetMin + ((value - sourceMin) * (targetMax - targetMin)) / (sourceMax - sourceMin);
+    }
+  </script>
+</body>
+</html>

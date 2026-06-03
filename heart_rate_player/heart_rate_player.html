@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Heart Rate Player</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #f5f7f7;
+      color: #25313b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #f5f7f7;
+    }
+
+    main {
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      gap: 12px;
+      overflow: hidden;
+      padding: 12px;
+    }
+
+    header,
+    .toolbar,
+    .panel-title,
+    .metrics {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    header {
+      justify-content: space-between;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: 0;
+    }
+
+    .status {
+      color: #697780;
+      font-size: 14px;
+      text-align: right;
+    }
+
+    .metrics,
+    .toolbar {
+      flex-wrap: wrap;
+      padding: 10px;
+      background: #edf3f3;
+      border: 1px solid #d8e0e0;
+      border-radius: 4px;
+    }
+
+    .metric {
+      min-width: 150px;
+    }
+
+    .metric strong {
+      display: block;
+      font-size: 21px;
+      color: #0076bd;
+      line-height: 1.25;
+    }
+
+    .metric span {
+      display: block;
+      color: #78868e;
+      font-size: 12px;
+    }
+
+    .metric.timestamp {
+      flex: 1 1 330px;
+    }
+
+    button {
+      border: 1px solid #c6d0d0;
+      border-radius: 4px;
+      background: #ffffff;
+      color: #24313a;
+      font: inherit;
+      font-size: 14px;
+      min-height: 38px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+
+    button.primary,
+    button.active {
+      border-color: #2b8fb6;
+      background: #0076bd;
+      color: #ffffff;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    section {
+      min-height: 0;
+      display: grid;
+      grid-template-rows: 40px minmax(0, 1fr) auto;
+      background: #ffffff;
+      border: 1px solid #d8e0e0;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .panel-title {
+      height: 40px;
+      justify-content: space-between;
+      padding: 0 12px;
+      border-bottom: 1px solid #e3e9e9;
+      color: #25313b;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .chart-wrap {
+      position: relative;
+      min-height: 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      background: #ffffff;
+    }
+
+    .hover-detail {
+      min-height: 34px;
+      padding: 8px 10px;
+      color: #5c6a72;
+      font: 13px/1.35 Consolas, "Courier New", monospace;
+      background: #ffffff;
+      border-top: 1px solid #e3e9e9;
+    }
+
+    .spacer {
+      flex: 1 1 auto;
+    }
+
+    @media (max-width: 840px) {
+      main {
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .status {
+        text-align: left;
+      }
+
+      .metric,
+      .metric.timestamp {
+        flex: 1 1 100%;
+      }
+
+      canvas {
+        height: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Heart Rate Player</h1>
+      <div id="status" class="status">Load a serial_monitor text file.</div>
+    </header>
+
+    <div class="metrics">
+      <div class="metric timestamp">
+        <strong id="currentTimestamp">--</strong>
+        <span>current timestamp</span>
+      </div>
+      <div class="metric">
+        <strong id="currentBpm">--</strong>
+        <span>BPM</span>
+      </div>
+      <div class="metric">
+        <strong id="sampleCount">0 / 0</strong>
+        <span>samples</span>
+      </div>
+      <div class="metric">
+        <strong id="loadedFile">--</strong>
+        <span>source</span>
+      </div>
+    </div>
+
+    <section>
+      <div class="panel-title">
+        <span>value1_value2 waveform</span>
+        <span id="scaleLabel">scale --</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart" width="900" height="420"></canvas>
+      </div>
+      <div id="hoverDetail" class="hover-detail">Pause playback and hover over the chart for exact timestamp and value.</div>
+    </section>
+
+    <div class="toolbar">
+      <button id="loadButton" class="primary">Load file</button>
+      <button id="restartButton" disabled>Restart</button>
+      <button class="speed-button" data-speed="0.25" disabled>x0.25</button>
+      <button class="speed-button" data-speed="0.5" disabled>x0.5</button>
+      <button class="speed-button active" data-speed="1" disabled>x1</button>
+      <button class="speed-button" data-speed="5" disabled>x5</button>
+      <button class="speed-button" data-speed="10" disabled>x10</button>
+      <button id="pauseButton" disabled>Pause</button>
+      <input id="loadFileInput" type="file" accept=".txt,text/plain">
+      <div class="spacer"></div>
+      <div id="speedLabel" class="status">speed x1</div>
+    </div>
+  </main>
+
+  <script src="../heart_rate_recorder/recorder_core.js"></script>
+  <script src="player_core.js"></script>
+  <script>
+    const VISIBLE_SAMPLE_LIMIT = 50;
+    const SPEEDS = [0.25, 0.5, 1, 5, 10];
+
+    const loadButton = document.getElementById("loadButton");
+    const restartButton = document.getElementById("restartButton");
+    const pauseButton = document.getElementById("pauseButton");
+    const loadFileInput = document.getElementById("loadFileInput");
+    const speedButtons = Array.from(document.querySelectorAll(".speed-button"));
+    const statusEl = document.getElementById("status");
+    const currentTimestampEl = document.getElementById("currentTimestamp");
+    const currentBpmEl = document.getElementById("currentBpm");
+    const sampleCountEl = document.getElementById("sampleCount");
+    const loadedFileEl = document.getElementById("loadedFile");
+    const speedLabelEl = document.getElementById("speedLabel");
+    const scaleLabel = document.getElementById("scaleLabel");
+    const hoverDetailEl = document.getElementById("hoverDetail");
+    const canvas = document.getElementById("chart");
+    const ctx = canvas.getContext("2d");
+
+    let detector = new RecorderCore.HeartRateDetector();
+    let samples = [];
+    let currentIndex = -1;
+    let speed = 1;
+    let playing = false;
+    let playbackTimer = null;
+    let hoverSample = null;
+    let renderPending = false;
+
+    loadButton.addEventListener("click", () => loadFileInput.click());
+    loadFileInput.addEventListener("change", loadRecordingFile);
+    restartButton.addEventListener("click", restart);
+    pauseButton.addEventListener("click", togglePlayback);
+    canvas.addEventListener("mousemove", handleChartHover);
+    canvas.addEventListener("mouseleave", clearHover);
+    window.addEventListener("resize", scheduleRender);
+
+    speedButtons.forEach((button) => {
+      button.addEventListener("click", () => setSpeed(Number(button.dataset.speed)));
+    });
+
+    setSpeed(1);
+    setControlsEnabled(false);
+    drawChart();
+    loadReplayFromUrlParameter();
+
+    async function loadRecordingFile(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+
+      if (!file) {
+        return;
+      }
+
+      const text = await file.text();
+      startFromText(text, file.name);
+    }
+
+    async function loadReplayFromUrlParameter() {
+      const dataPath = new URLSearchParams(window.location.search).get("data");
+
+      if (!dataPath) {
+        return;
+      }
+
+      try {
+        statusEl.textContent = "Loading data: " + dataPath;
+        const response = await fetch(dataPath);
+
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+
+        const text = await response.text();
+        startFromText(text, dataPath);
+      } catch (error) {
+        statusEl.textContent = "Could not load data file: " + error.message;
+      }
+    }
+
+    function startFromText(text, label) {
+      stopPlayback();
+      samples = PlayerCore.parseSerialMonitorText(text);
+
+      if (samples.length === 0) {
+        resetView();
+        loadedFileEl.textContent = label || "--";
+        statusEl.textContent = "No value1_value2 data found in: " + label;
+        setControlsEnabled(false);
+        return;
+      }
+
+      loadedFileEl.textContent = label || "selected file";
+      statusEl.textContent = "Loaded " + samples.length + " samples.";
+      setControlsEnabled(true);
+      restart();
+    }
+
+    function resetView() {
+      detector = new RecorderCore.HeartRateDetector();
+      currentIndex = -1;
+      hoverSample = null;
+      playing = false;
+      currentTimestampEl.textContent = "--";
+      currentBpmEl.textContent = "--";
+      sampleCountEl.textContent = "0 / " + samples.length;
+      pauseButton.textContent = "Pause";
+      hoverDetailEl.textContent = "Pause playback and hover over the chart for exact timestamp and value.";
+      drawChart();
+    }
+
+    function setControlsEnabled(enabled) {
+      restartButton.disabled = !enabled;
+      pauseButton.disabled = !enabled;
+      speedButtons.forEach((button) => {
+        button.disabled = !enabled;
+      });
+    }
+
+    function restart() {
+      stopPlayback();
+      resetView();
+      statusEl.textContent = "Playing from start.";
+      play();
+    }
+
+    function togglePlayback() {
+      if (playing) {
+        pause();
+      } else {
+        play();
+      }
+    }
+
+    function play() {
+      if (samples.length === 0) {
+        return;
+      }
+
+      if (currentIndex >= samples.length - 1) {
+        resetView();
+      }
+
+      clearHover();
+      playing = true;
+      pauseButton.textContent = "Pause";
+      statusEl.textContent = "Playing at x" + speed + ".";
+      scheduleNextSample(0);
+    }
+
+    function pause() {
+      stopPlayback();
+      pauseButton.textContent = "Resume";
+      statusEl.textContent = "Paused. Hover over the chart for details.";
+      scheduleRender();
+    }
+
+    function stopPlayback() {
+      if (playbackTimer) {
+        clearTimeout(playbackTimer);
+        playbackTimer = null;
+      }
+
+      playing = false;
+    }
+
+    function setSpeed(nextSpeed) {
+      if (!SPEEDS.includes(nextSpeed)) {
+        return;
+      }
+
+      speed = nextSpeed;
+      speedLabelEl.textContent = "speed x" + speed;
+      speedButtons.forEach((button) => {
+        button.classList.toggle("active", Number(button.dataset.speed) === speed);
+      });
+
+      if (playing) {
+        if (playbackTimer) {
+          clearTimeout(playbackTimer);
+        }
+        scheduleNextSample(PlayerCore.buildPlaybackDelay(samples, currentIndex, speed));
+      }
+    }
+
+    function scheduleNextSample(delay) {
+      if (playbackTimer) {
+        clearTimeout(playbackTimer);
+      }
+
+      playbackTimer = setTimeout(playNextSample, Math.max(0, delay));
+    }
+
+    function playNextSample() {
+      if (!playing) {
+        return;
+      }
+
+      if (currentIndex >= samples.length - 1) {
+        stopPlayback();
+        pauseButton.textContent = "Resume";
+        statusEl.textContent = "Playback complete.";
+        return;
+      }
+
+      currentIndex += 1;
+      const sample = samples[currentIndex];
+      const elapsedMs = sample.timestampMs - samples[0].timestampMs;
+      const result = detector.update(sample.value, Number.isFinite(elapsedMs) ? elapsedMs : currentIndex * 20);
+
+      currentTimestampEl.textContent = formatDetailedTimestamp(sample);
+      sampleCountEl.textContent = currentIndex + 1 + " / " + samples.length;
+
+      if (result.bpm > 0) {
+        currentBpmEl.textContent = String(result.bpm);
+      }
+
+      scheduleRender();
+
+      if (currentIndex >= samples.length - 1) {
+        stopPlayback();
+        pauseButton.textContent = "Resume";
+        statusEl.textContent = "Playback complete.";
+        return;
+      }
+
+      scheduleNextSample(PlayerCore.buildPlaybackDelay(samples, currentIndex, speed));
+    }
+
+    function formatDetailedTimestamp(sample) {
+      if (!sample) {
+        return "--";
+      }
+
+      if (sample.timestampText) {
+        return sample.timestampText;
+      }
+
+      if (Number.isFinite(sample.timestampMs)) {
+        return new Date(sample.timestampMs).toISOString();
+      }
+
+      return "sample " + sample.index;
+    }
+
+    function getVisibleSamples() {
+      return PlayerCore.getVisibleWindow(samples, currentIndex, VISIBLE_SAMPLE_LIMIT);
+    }
+
+    function handleChartHover(event) {
+      if (playing || currentIndex < 0) {
+        return;
+      }
+
+      const visibleSamples = getVisibleSamples();
+      const plot = getPlot();
+      const rect = canvas.getBoundingClientRect();
+      const pixelRatio = devicePixelRatio || 1;
+      const pointerX = (event.clientX - rect.left) * pixelRatio;
+      hoverSample = PlayerCore.findNearestVisibleSample(visibleSamples, plot.left, plot.right, pointerX);
+
+      if (hoverSample) {
+        hoverDetailEl.textContent =
+          formatDetailedTimestamp(hoverSample) +
+          " | value1_value2: " +
+          hoverSample.value +
+          " | sample: " +
+          hoverSample.index;
+      }
+
+      scheduleRender();
+    }
+
+    function clearHover() {
+      hoverSample = null;
+      if (!playing) {
+        hoverDetailEl.textContent = "Pause playback and hover over the chart for exact timestamp and value.";
+      }
+      scheduleRender();
+    }
+
+    function drawChart() {
+      resizeCanvasToDisplaySize();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const plot = getPlot();
+      const visibleSamples = getVisibleSamples();
+      const scale = nicePlotScale(visibleSamples.map((sample) => sample.value));
+      drawGrid(plot, scale, visibleSamples);
+
+      if (visibleSamples.length < 2) {
+        scaleLabel.textContent = "scale --";
+        return;
+      }
+
+      const pixelRatio = devicePixelRatio || 1;
+      scaleLabel.textContent = scale.min + " to " + scale.max;
+      ctx.strokeStyle = "#0076bd";
+      ctx.lineWidth = 1.5 * pixelRatio;
+      ctx.beginPath();
+
+      visibleSamples.forEach((sample, index) => {
+        const x = mapValue(index, 0, visibleSamples.length - 1, plot.left, plot.right);
+        const y = mapValue(sample.value, scale.min, scale.max, plot.bottom, plot.top);
+
+        if (index === 0) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+
+      ctx.stroke();
+      drawHoverGuide(plot, visibleSamples, scale);
+    }
+
+    function drawHoverGuide(plot, visibleSamples, scale) {
+      if (!hoverSample || !visibleSamples.length) {
+        return;
+      }
+
+      const hoverIndex = visibleSamples.findIndex((sample) => sample.index === hoverSample.index);
+      if (hoverIndex < 0) {
+        return;
+      }
+
+      const pixelRatio = devicePixelRatio || 1;
+      const x = mapValue(hoverIndex, 0, visibleSamples.length - 1, plot.left, plot.right);
+      const y = mapValue(hoverSample.value, scale.min, scale.max, plot.bottom, plot.top);
+
+      ctx.strokeStyle = "#df5b4f";
+      ctx.lineWidth = 1 * pixelRatio;
+      ctx.beginPath();
+      ctx.moveTo(x, plot.top);
+      ctx.lineTo(x, plot.bottom);
+      ctx.stroke();
+
+      ctx.fillStyle = "#df5b4f";
+      ctx.beginPath();
+      ctx.arc(x, y, 4 * pixelRatio, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function nicePlotScale(values) {
+      if (values.length === 0) {
+        return { min: -30, max: 30, step: 10 };
+      }
+
+      let minValue = Math.min(0, ...values);
+      let maxValue = Math.max(0, ...values);
+      const minimumSpan = 60;
+
+      if (maxValue - minValue < minimumSpan) {
+        const center = (minValue + maxValue) / 2;
+        minValue = center - minimumSpan / 2;
+        maxValue = center + minimumSpan / 2;
+      }
+
+      const step = 10;
+      return {
+        min: Math.floor(minValue / step) * step,
+        max: Math.ceil(maxValue / step) * step,
+        step,
+      };
+    }
+
+    function drawGrid(plot, scale, visibleSamples) {
+      const pixelRatio = devicePixelRatio || 1;
+      ctx.strokeStyle = "#e3e9e9";
+      ctx.lineWidth = 1 * pixelRatio;
+      ctx.font = `${12 * pixelRatio}px Segoe UI, Arial, sans-serif`;
+      ctx.fillStyle = "#25313b";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      for (let value = scale.min; value <= scale.max; value += scale.step) {
+        const y = mapValue(value, scale.min, scale.max, plot.bottom, plot.top);
+        ctx.beginPath();
+        ctx.moveTo(plot.left, y);
+        ctx.lineTo(plot.right, y);
+        ctx.stroke();
+        ctx.fillText(String(value), plot.left - 12 * pixelRatio, y);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+
+      for (let i = 0; i <= 4; i += 1) {
+        const x = mapValue(i, 0, 4, plot.left, plot.right);
+        const sample = getSampleForTick(visibleSamples, i);
+        const label = sample ? PlayerCore.formatMinuteLabel(sample.timestampMs) : "--:--";
+
+        ctx.beginPath();
+        ctx.moveTo(x, plot.top);
+        ctx.lineTo(x, plot.bottom);
+        ctx.stroke();
+        ctx.fillText(label, x, plot.bottom + 8 * pixelRatio);
+      }
+    }
+
+    function getSampleForTick(visibleSamples, tickIndex) {
+      if (visibleSamples.length === 0) {
+        return null;
+      }
+
+      if (visibleSamples.length === 1) {
+        return visibleSamples[0];
+      }
+
+      const index = Math.round(mapValue(tickIndex, 0, 4, 0, visibleSamples.length - 1));
+      return visibleSamples[index] || null;
+    }
+
+    function getPlot() {
+      const pixelRatio = devicePixelRatio || 1;
+      return {
+        left: 56 * pixelRatio,
+        top: 24 * pixelRatio,
+        right: canvas.width - 20 * pixelRatio,
+        bottom: canvas.height - 34 * pixelRatio,
+      };
+    }
+
+    function resizeCanvasToDisplaySize() {
+      const rect = canvas.getBoundingClientRect();
+      const pixelRatio = devicePixelRatio || 1;
+      const width = Math.max(1, Math.floor(rect.width * pixelRatio));
+      const height = Math.max(1, Math.floor(rect.height * pixelRatio));
+
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    }
+
+    function scheduleRender() {
+      if (renderPending) {
+        return;
+      }
+
+      renderPending = true;
+      requestAnimationFrame(() => {
+        renderPending = false;
+        drawChart();
+      });
+    }
+
+    function mapValue(value, sourceMin, sourceMax, targetMin, targetMax) {
+      if (sourceMax === sourceMin) {
+        return targetMin;
+      }
+
+      return targetMin + ((value - sourceMin) * (targetMax - targetMin)) / (sourceMax - sourceMin);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "heart-rate-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static waveform player for saved Arduino heart-rate serial monitor data.",
+  "scripts": {
+    "serve": "node heart_rate_player/server.js",
+    "test:fast": "node heart_rate_recorder/recorder_core.test.js && node heart_rate_player/player_core.test.js && node heart_rate_player/player_html.test.js && node heart_rate_player/player_server.test.js && node heart_rate_player/player_http.test.js && node heart_rate_player/player_readme.test.js && node heart_rate_player/deploy_readiness.test.js",
+    "test": "npm run test:fast && node heart_rate_player/player_browser_smoke.test.js && node heart_rate_player/player_browser_interaction.test.js"
+  },
+  "devDependencies": {}
+}

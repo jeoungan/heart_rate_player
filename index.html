@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Heart Rate Player</title>
+  <script>
+    const dataPath = new URLSearchParams(window.location.search).get("data");
+
+    if (dataPath) {
+      const playerDataPath = /^(https?:|\/|\.\.\/)/.test(dataPath) ? dataPath : "../" + dataPath;
+      const target = "heart_rate_player/heart_rate_player.html?data=" + encodeURIComponent(playerDataPath);
+      window.location.replace(target);
+    }
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #f5f7f7;
+      color: #25313b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #f5f7f7;
+    }
+
+    main {
+      width: min(680px, 100%);
+      display: grid;
+      gap: 14px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: 0;
+    }
+
+    p,
+    small {
+      margin: 0;
+      color: #5c6a72;
+      line-height: 1.55;
+    }
+
+    small {
+      font-size: 13px;
+    }
+
+    .actions,
+    .samples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    a,
+    label {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 9px 13px;
+      border: 1px solid #c6d0d0;
+      border-radius: 4px;
+      background: #ffffff;
+      color: #24313a;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    a.primary {
+      border-color: #2b8fb6;
+      background: #0076bd;
+      color: #ffffff;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Heart Rate Player</h1>
+    <p>Saved serial monitor text files can be replayed as a timestamp-aware waveform chart.</p>
+    <div class="actions">
+      <a class="primary" href="heart_rate_player/heart_rate_player.html">Open player</a>
+      <a href="heart_rate_player/heart_rate_player.html?data=../serial_monitor_20260603_150257.txt">Open sample</a>
+    </div>
+    <small>
+      To replay your own data, open the player and choose a `serial_monitor_*.txt` file.
+      <input type="file" accept=".txt,text/plain" aria-label="File playback is available inside the player">
+    </small>
+    <div class="samples" aria-label="Sample recordings">
+      <a href="heart_rate_player/heart_rate_player.html?data=../serial_monitor_20260603_150257.txt">Sample 150257</a>
+      <a href="heart_rate_player/heart_rate_player.html?data=../serial_monitor_20260603_160953.txt">Sample 160953</a>
+      <a href="heart_rate_player/heart_rate_player.html?data=../serial_monitor_20260603_162932.txt">Sample 162932</a>
+    </div>
+  </main>
+  <script>
+    const dataPath = new URLSearchParams(window.location.search).get("data");
+
+    if (dataPath) {
+      const normalizedDataPath =
+        dataPath.startsWith("../") || dataPath.startsWith("http://") || dataPath.startsWith("https://")
+          ? dataPath
+          : "../" + dataPath.replace(/^\.?\//, "");
+      const target = "heart_rate_player/heart_rate_player.html?data=" + encodeURIComponent(normalizedDataPath);
+      location.replace(target);
+    }
+  </script>
+</body>
+</html>
